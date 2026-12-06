@@ -3105,5 +3105,84 @@
     updateProgressAndMap();
     updateTimerUI();
   </script>
+
+  <script>
+(function () {
+  var ENDPOINT = "https://clickoutstat.pages.dev/api/shopee-click";
+  var PAGE_OPENED_AT = Date.now();
+
+  function isShopeeHost(href) {
+    try {
+      var u = new URL(href, window.location.href);
+      var host = u.hostname.toLowerCase();
+      return (
+        host === "shopee.co.id" ||
+        host.endsWith(".shopee.co.id") ||
+        host === "s.shopee.co.id" ||
+        host === "shopee.com" ||
+        host.endsWith(".shopee.com")
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function resolvePosition(el) {
+    var explicit = el.getAttribute("data-position") || el.getAttribute("data-shopee-position");
+    if (explicit) return explicit;
+    try {
+      var rect = el.getBoundingClientRect();
+      var docHeight = Math.max(document.documentElement.scrollHeight, window.innerHeight || 1);
+      var ratio = (rect.top + window.scrollY) / docHeight;
+      if (ratio < 0.33) return "atas";
+      if (ratio < 0.68) return "tengah";
+      return "bawah";
+    } catch (_) {
+      return "unknown";
+    }
+  }
+
+  function sendPayload(payload) {
+    var json = JSON.stringify(payload);
+    if (navigator.sendBeacon) {
+      var blob = new Blob([json], { type: "application/json" });
+      if (navigator.sendBeacon(ENDPOINT, blob)) return;
+    }
+    if (window.fetch) {
+      fetch(ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: json,
+        keepalive: true,
+        mode: "cors"
+      }).catch(function () {});
+    }
+  }
+
+  document.addEventListener("click", function (event) {
+    var target = event.target && event.target.closest ? event.target.closest("a[href]") : null;
+    if (!target) return;
+
+    var href = target.href || target.getAttribute("href") || "";
+    if (!isShopeeHost(href)) return;
+
+    var metaTitleEl = document.querySelector('meta[property="og:title"]');
+    var metaTitle = document.title || (metaTitleEl && metaTitleEl.getAttribute("content")) || "";
+
+    sendPayload({
+      shopee_url: href,
+      source_url: window.location.href,
+      source_path: window.location.pathname,
+      meta_title: metaTitle,
+      button_id: target.id || "",
+      button_class: typeof target.className === "string" ? target.className : "",
+      button_text: (target.innerText || target.textContent || "").trim().slice(0, 200),
+      button_position: resolvePosition(target),
+      page_opened_at: PAGE_OPENED_AT,
+      client_ts: Date.now()
+    });
+  }, true);
+})();
+</script>
 </body>
 </html>
