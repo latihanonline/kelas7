@@ -3106,10 +3106,13 @@
     updateTimerUI();
   </script>
 
-  <script>
+ <script>
 (function () {
   var ENDPOINT = "https://clickoutstat.pages.dev/api/shopee-click";
   var PAGE_OPENED_AT = Date.now();
+  var lastTriggerEl = null;
+  var lastSentUrl = "";
+  var lastSentAt = 0;
 
   function isShopeeHost(href) {
     try {
@@ -3128,6 +3131,7 @@
   }
 
   function resolvePosition(el) {
+    if (!el || !el.getAttribute) return "unknown";
     var explicit = el.getAttribute("data-position") || el.getAttribute("data-shopee-position");
     if (explicit) return explicit;
     try {
@@ -3145,27 +3149,29 @@
   function sendPayload(payload) {
     var json = JSON.stringify(payload);
     if (navigator.sendBeacon) {
-      var blob = new Blob([json], { type: "application/json" });
+      var blob = new Blob([json], { type: "text/plain;charset=UTF-8" });
       if (navigator.sendBeacon(ENDPOINT, blob)) return;
     }
     if (window.fetch) {
       fetch(ENDPOINT, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
         body: json,
         keepalive: true,
-        mode: "cors"
+        mode: "cors",
+        credentials: "omit"
       }).catch(function () {});
     }
   }
 
-  document.addEventListener("click", function (event) {
-    var target = event.target && event.target.closest ? event.target.closest("a[href]") : null;
-    if (!target) return;
+  function trackShopeeClick(href, el) {
+    if (!href || !isShopeeHost(href)) return;
+    var now = Date.now();
+    if (href === lastSentUrl && now - lastSentAt < 400) return;
+    lastSentUrl = href;
+    lastSentAt = now;
 
-    var href = target.href || target.getAttribute("href") || "";
-    if (!isShopeeHost(href)) return;
-
+    var sourceEl = el || lastTriggerEl || document.activeElement;
     var metaTitleEl = document.querySelector('meta[property="og:title"]');
     var metaTitle = document.title || (metaTitleEl && metaTitleEl.getAttribute("content")) || "";
 
@@ -3174,14 +3180,41 @@
       source_url: window.location.href,
       source_path: window.location.pathname,
       meta_title: metaTitle,
-      button_id: target.id || "",
-      button_class: typeof target.className === "string" ? target.className : "",
-      button_text: (target.innerText || target.textContent || "").trim().slice(0, 200),
-      button_position: resolvePosition(target),
+      button_id: sourceEl && sourceEl.id ? sourceEl.id : "",
+      button_class: sourceEl && typeof sourceEl.className === "string" ? sourceEl.className : "",
+      button_text: sourceEl ? (sourceEl.innerText || sourceEl.textContent || "").trim().slice(0, 200) : "",
+      button_position: resolvePosition(sourceEl),
       page_opened_at: PAGE_OPENED_AT,
-      client_ts: Date.now()
+      client_ts: now
     });
+  }
+
+  document.addEventListener("pointerdown", function (event) {
+    if (event.target && event.target.closest) {
+      lastTriggerEl = event.target.closest("a, button, [role='button'], span, div, section") || event.target;
+    }
   }, true);
+
+  document.addEventListener("click", function (event) {
+    if (event.target && event.target.closest) {
+      lastTriggerEl = event.target.closest("a, button, [role='button'], span, div, section") || event.target;
+    }
+    var anchor = event.target && event.target.closest ? event.target.closest("a[href]") : null;
+    if (!anchor) return;
+
+    var href = anchor.href || anchor.getAttribute("href") || "";
+    trackShopeeClick(href, anchor);
+  }, true);
+
+  if (typeof window.open === "function") {
+    var originalOpen = window.open;
+    window.open = function (url) {
+      if (typeof url === "string" && isShopeeHost(url)) {
+        trackShopeeClick(url, lastTriggerEl);
+      }
+      return originalOpen.apply(window, arguments);
+    };
+  }
 })();
 </script>
 </body>
